@@ -1055,3 +1055,31 @@ strong, b, th, button, select,
     display: none !important;
   }
 }
+
+/* 저장·채점 상태 안내 */
+.truth-notice { margin-bottom: 16px; padding: 14px 20px; border: 2px solid #DC2626; border-radius: 14px; background: #FEF2F2; color: #7F1D1D; font-size: 16px; line-height: 1.6; word-break: keep-all; }
+.truth-notice p { margin: 0; }
+.truth-notice p + p { margin-top: 6px; }
+.truth-notice [hidden], .sample-tag[hidden] { display: none; }
+.sample-tag { padding: 2px 8px; border-radius: 999px; background: #FEE2E2; color: #991B1B; }
+.upload-truth { margin: 6px 0 0; font-size: 14px; color: #1E40AF; word-break: keep-all; }
+.upload-truth.bad { color: #B91C1C; font-weight: 700; }
+.result-source { margin: 10px 0; padding: 8px 14px; border-radius: 10px; font-size: 15px; font-weight: 700; word-break: break-word; }
+.result-source.sample { background: #FEF3C7; color: #78350F; }
+.result-source.mine { background: #DCFCE7; color: #14532D; }
+.result-source.bad { background: #FEE2E2; color: #7F1D1D; }
+.gen-truth { margin: 0 0 12px; font-size: 14px; color: #334155; word-break: keep-all; }
+.timestamp-btn[hidden] { display: none; }
+@media print { .truth-notice { display: none; } }
+
+/* 폰: 긴 선택 목록과 표가 화면을 옆으로 밀어내지 않게 */
+@media (max-width: 1024px) {
+  .main-grid, .form-row, .btn-group-2 { grid-template-columns: minmax(0, 1fr); }
+  .form-row { grid-template-columns: 78px minmax(0, 1fr); }
+  .btn-group-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .lookup-cards-grid, .sample-compare-grid { grid-template-columns: minmax(0, 1fr); }
+  .sample-compare-grid > div { min-width: 0; overflow-x: auto; }
+  .lookup-card, .lookup-input-group > * { min-width: 0; max-width: 100%; }
+  .lookup-input-group { flex-wrap: wrap; }
+  .main-grid > *, .card, .form-select, .form-input { min-width: 0; max-width: 100%; }
+}

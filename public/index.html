@@ -4,6 +4,24 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Zzang_AA's 컴퓨터활용능력 2급 실기 스마트 자동채점 &amp; 모의고사 플랫폼 (2026)</title>
+  <meta name="theme-color" content="#1E3A8A" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/png" sizes="48x48" href="./favicon.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
+  <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+  <meta name="description" content="모의고사 문제지와 오답노트로 준비하는 컴퓨터활용능력 2급 실기 연습" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Zzang_AA" />
+  <meta property="og:url" content="https://comlicense-ashy.vercel.app/" />
+  <meta property="og:title" content="컴활 2급 실기 연습" />
+  <meta property="og:description" content="모의고사 문제지와 오답노트로 준비하는 컴퓨터활용능력 2급 실기 연습" />
+  <meta property="og:image" content="https://comlicense-ashy.vercel.app/og-preview.jpg" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="컴활 2급 실기 연습" />
+  <meta name="twitter:description" content="모의고사 문제지와 오답노트로 준비하는 컴퓨터활용능력 2급 실기 연습" />
+  <meta name="twitter:image" content="https://comlicense-ashy.vercel.app/og-preview.jpg" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
@@ -24,7 +42,7 @@
 
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
         <div class="nav-status-badges" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          <span class="url-badge" id="supabaseStatusBadge" style="background:rgba(16,185,129,0.22);color:#10B981;border:1px solid rgba(16,185,129,0.5);">🟢 Supabase DB 연결중...</span>
+          <span class="url-badge" id="supabaseStatusBadge" style="background:rgba(16,185,129,0.22);color:#10B981;border:1px solid rgba(16,185,129,0.5);">⏳ 기록 저장소 확인 중</span>
           <div class="url-badge" id="urlParamBadge">co=zzangaa · year=2026 · subject=excel · level=2급</div>
         </div>
         <button type="button" class="btn-collapse-toggle" id="btnToggleHeader" title="상단 헤더 메뉴 접기/펼치기">▲ 헤더 접기</button>
@@ -33,6 +51,12 @@
   </header>
 
   <main class="main-wrapper" id="top">
+    <!-- 저장·채점 상태 안내: 실제로 되는 것만 말한다 -->
+    <section class="truth-notice" role="status" aria-live="polite">
+      <p id="saveNotice" hidden><strong>⚠️ 지금은 기록이 저장되지 않아요.</strong> 점수와 오답노트는 이 화면을 닫거나 새로고침하면 사라져요. 필요하면 인쇄하거나 파일로 내려받아 두세요. 화면의 인원·평균·순위는 예시예요.</p>
+      <p><strong>올린 파일을 실제로 채점해요.</strong> 이 페이지에서 받은 문제 파일로 푼 것만 채점할 수 있어요. 연습용 채점이라 실제 시험 결과와 다를 수 있어요.</p>
+    </section>
+
     <!-- 주요 학습 메뉴 바로가기 바 (접기/펼치기 지원) -->
     <section class="upgrade-ribbon" id="quickMenuRibbon">
       <div class="upgrade-ribbon-title">
@@ -134,13 +158,14 @@
                 ☁️ <span id="selectedFileLabel">채점할 파일 선택 (.xlsm / .xlsx)</span>
               </div>
               <input type="file" id="fileInput" accept=".xlsm,.xlsx" style="display:none;" />
+              <p class="upload-truth" id="uploadMessage" role="status">엑셀 파일은 이 기기 안에서만 읽어요. 파일을 다른 곳으로 보내지 않아요.</p>
             </div>
           </div>
 
           <!-- 원클릭 테스트용 샘플 파일 선택기 -->
           <div class="preset-box">
             <div class="preset-box-title">
-              <span>⚡ 실전 샘플 채점표 즉시 체험 (클릭 시 점수·오답노트 자동 반영)</span>
+              <span>⚡ 예시 채점표 보기 (내 파일과 상관없는 예시 점수)</span>
               <span style="color:#2563EB;">원클릭 시연</span>
             </div>
             <div class="preset-btns">
@@ -158,7 +183,7 @@
               <span id="preflightStatusBadge" style="font-size:11px;background:#ECFDF5;color:#059669;padding:2px 8px;border-radius:10px;">대기중</span>
             </div>
             <div id="preflightChecklist">
-              <div class="preflight-item">✔️ 엑셀 파일을 선택하거나 위 샘플 버튼을 누르면 채점 전 시트 누락·수식 누락을 즉시 진단합니다.</div>
+              <div class="preflight-item">✔️ 채점하면 문제 파일·수식·매크로 상태를 여기에 보여 줍니다.</div>
             </div>
           </div>
         </div>
@@ -250,6 +275,7 @@
           </div>
         </div>
 
+        <p class="result-source sample" id="resultSource" role="status">예시 결과예요. 내 파일의 점수가 아니에요.</p>
         <div class="total-score-banner" id="totalScoreBanner">
           <div class="label">TOTAL SCORE</div>
           <div class="score-val"><span id="totalScoreNum">0</span> <span style="font-size:18px;">점</span></div>
@@ -321,7 +347,7 @@
           <span class="usage-step-num">STEP 2 · 40분 타이머 풀이 &amp; 사전 진단</span>
           <h4 style="font-size:14.5px;color:#0F172A;margin-bottom:6px;">엑셀 작성 후 파일 업로드</h4>
           <p style="font-size:12.5px;color:#1E293B;">
-            상단 <strong>[⏰ 40:00]</strong> 타이머를 켜고 엑셀을 풀이한 뒤 파일을 업로드하면, <strong>사전 진단기</strong>가 0.1초 만에 시트 이름 변경이나 수식(`=`) 누락 여부를 먼저 점검해 줍니다.
+            상단 <strong>[⏰ 40:00]</strong> 타이머를 켜고 문제를 풀어 <strong>.xlsm</strong>으로 저장한 뒤 올려 주세요. 다른 회차 파일을 올리면 회차를 맞춰 바꿔 줍니다.
           </p>
         </div>
         <div class="usage-step-card">
@@ -468,7 +494,7 @@
             <span style="font-size:11.5px;background:#EFF6FF;color:#1E40AF;border:1px solid #93C5FD;padding:3px 10px;border-radius:999px;" id="wrongNoteCountBadge">오답 4문항 기록됨</span>
           </h3>
           <p style="font-size:12.5px;color:#475569;margin-top:3px;">
-            수험생: <strong id="wrongNoteStudentLabel">짱아</strong> | 담당 선생님 ID: <strong id="wrongNoteTeacherLabel">Zzang_AA</strong> | 채점 시 감점된 모든 문항이 자동으로 오답노트에 정리되며, 수파베이스 DB와 동기화됩니다.
+            수험생: <strong id="wrongNoteStudentLabel">짱아</strong> | 담당 선생님 ID: <strong id="wrongNoteTeacherLabel">Zzang_AA</strong> | 내 파일을 채점한 뒤 담은 오답 노트는 이 기기에서만 다시 볼 수 있어요.
           </p>
         </div>
         <div class="no-print" style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -500,6 +526,8 @@
           <button type="button" class="btn-outline" id="btnDownloadCurrentAnsXlsx" style="border-color:#2563EB;color:#1E40AF;">🏆 이 회차 정답 엑셀(.xlsx) 다운로드</button>
         </div>
       </div>
+
+      <p class="gen-truth">새로 생성한 모의고사는 문제지로만 연습할 수 있어요. 엑셀 파일 채점은 위 다섯 회차만 돼요. 모범정답 파일에는 매크로 2문항이 빠져 있어요.</p>
 
       <!-- 문제 생성기 컨트롤 바 -->
       <div class="gen-controls-grid no-print">
@@ -564,7 +592,7 @@
       <section class="card">
         <div class="card-header">
           <div class="card-title">👑 학생 누적점수 순위</div>
-          <span style="font-size:11.5px;color:#475569;">상위 TOP 10</span>
+          <span style="font-size:11.5px;color:#475569;"><b class="sample-tag" hidden>예시</b> 상위 TOP 10</span>
         </div>
         <div id="studentRankingChart"></div>
       </section>
@@ -572,7 +600,7 @@
       <section class="card">
         <div class="card-header">
           <div class="card-title">🏵️ 선생님 누적점수 순위</div>
-          <span style="font-size:11.5px;color:#475569;">클래스 누적 활성도</span>
+          <span style="font-size:11.5px;color:#475569;"><b class="sample-tag" hidden>예시</b> 클래스 누적 활성도</span>
         </div>
         <div id="teacherRankingChart"></div>
       </section>
@@ -582,7 +610,7 @@
     <section class="stats-section" id="statsSection">
       <div class="pie-grid-top">
         <div class="pie-card">
-          <h4>해당 회차의 총점수 비율(명)</h4>
+          <h4><b class="sample-tag" hidden>예시</b> 해당 회차의 총점수 비율</h4>
           <div class="pie-canvas-wrap">
             <canvas id="pieTotal" width="210" height="175"></canvas>
             <ul class="pie-legend" id="legendTotal"></ul>
@@ -604,28 +632,28 @@
       <!-- 문제 1 ~ 4 비율 파이차트 4종 (와이드 화면에서 4열 한눈에 배치) -->
       <div class="pie-grid-sub">
         <div class="pie-card">
-          <h4>문제1 비율(명) - 기본작업[20점]</h4>
+          <h4><b class="sample-tag" hidden>예시</b> 문제1 비율 - 기본작업[20점]</h4>
           <div class="pie-canvas-wrap">
             <canvas id="pieP1" width="180" height="155"></canvas>
             <ul class="pie-legend" id="legendP1"></ul>
           </div>
         </div>
         <div class="pie-card">
-          <h4>문제2 비율(명) - 계산작업[40점]</h4>
+          <h4><b class="sample-tag" hidden>예시</b> 문제2 비율 - 계산작업[40점]</h4>
           <div class="pie-canvas-wrap">
             <canvas id="pieP2" width="180" height="155"></canvas>
             <ul class="pie-legend" id="legendP2"></ul>
           </div>
         </div>
         <div class="pie-card">
-          <h4>문제3 비율(명) - 분석작업[20점]</h4>
+          <h4><b class="sample-tag" hidden>예시</b> 문제3 비율 - 분석작업[20점]</h4>
           <div class="pie-canvas-wrap">
             <canvas id="pieP3" width="180" height="155"></canvas>
             <ul class="pie-legend" id="legendP3"></ul>
           </div>
         </div>
         <div class="pie-card">
-          <h4>문제4 비율(명) - 기타작업[20점]</h4>
+          <h4><b class="sample-tag" hidden>예시</b> 문제4 비율 - 기타작업[20점]</h4>
           <div class="pie-canvas-wrap">
             <canvas id="pieP4" width="180" height="155"></canvas>
             <ul class="pie-legend" id="legendP4"></ul>
@@ -639,7 +667,7 @@
           <h4 class="lookup-section-title">🔎 수험생 회차별 성적 이력 &amp; 선생님 클래스 성적표 조회</h4>
           <p class="lookup-section-desc">채점할 때 입력한 <strong>[학생 닉네임]</strong>이나 <strong>[선생님 ID]</strong>로 지금까지 응시한 모든 회차의 점수 추이와 학급 통합 성적표(CSV 다운로드 지원)를 즉시 열람할 수 있습니다.</p>
         </div>
-        <span class="lookup-live-badge">⚡ Supabase 실시간 DB 연동 조회</span>
+        <span class="lookup-live-badge">🔎 성적 조회</span>
       </div>
 
       <div class="lookup-cards-grid">
@@ -650,7 +678,7 @@
             <strong class="lookup-card-title">학생 닉네임별 회차 성적 · 합격 추이 조회</strong>
           </div>
           <p class="lookup-card-guide">
-            채점 시 <strong>[학생 닉네임]</strong> 칸에 적었던 이름을 입력하고 버튼을 누르면, 본인이 응시한 전 회차의 영역별 점수와 평균·합격 여부를 한눈에 확인할 수 있습니다.
+            채점 시 <strong>[학생 닉네임]</strong> 칸에 적었던 이름을 입력하고 버튼을 누르면, <strong>이 기기에서</strong> 응시한 전 회차의 영역별 점수와 평균·합격 여부를 확인할 수 있습니다. 닉네임에는 실명을 쓰지 마세요.
           </p>
           <div class="lookup-input-group">
             <span class="lookup-input-prefix">닉네임</span>
@@ -667,11 +695,15 @@
             <strong class="lookup-card-title">선생님 ID별 수강생 통합 성적표 · CSV 조회</strong>
           </div>
           <p class="lookup-card-guide">
-            채점 시 <strong>[선생님 ID]</strong>(4자 이상)로 제출된 학급·스터디 소속 수험생들의 전체 채점 기록과 합격률을 조회하고 엑셀(CSV) 파일로 내려받을 수 있습니다.
+            채점 시 <strong>[선생님 ID]</strong>(4자 이상)로 제출된 학급·스터디 소속 수험생들의 전체 채점 기록과 합격률을 조회하고 엑셀(CSV) 파일로 내려받을 수 있습니다. <strong>선생님 비밀 코드</strong>가 있어야 볼 수 있습니다.
           </p>
           <div class="lookup-input-group">
             <span class="lookup-input-prefix">선생님 ID</span>
             <input type="text" id="lookupTeacherInput" placeholder="예: Zzang_AA (4자 이상 선생님 ID)" value="Zzang_AA" />
+          </div>
+          <div class="lookup-input-group" style="margin-top:8px;">
+            <span class="lookup-input-prefix">비밀 코드</span>
+            <input type="password" id="lookupTeacherCode" autocomplete="off" aria-label="선생님 비밀 코드" placeholder="선생님만 아는 코드" />
             <button type="button" id="btnLookupTeacher">📋 학급 성적표 보기</button>
           </div>
           <div class="lookup-result-panel" id="teacherReportPanel" style="display:none;"></div>
@@ -689,7 +721,7 @@
     </div>
 
     <footer class="footer-copy">
-      © 2026 - Designed &amp; Operated by Zzang_AA (test@hanafostest.com) | Zzang_AA's 컴퓨터활용능력 2급 실기 스마트 웹 자동채점 &amp; 모의고사 플랫폼
+      Copyright (c) Zzang_AA. All rights reserved.
     </footer>
   </main>
 
@@ -749,6 +781,9 @@
     </div>
   </div>
 
+  <script src="./exams.js"></script>
+  <script src="./answers.js"></script>
+  <script src="./engine.js"></script>
   <script src="./client.js"></script>
 </body>
 </html>

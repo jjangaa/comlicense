@@ -1,3 +1,4 @@
+// Copyright (c) Zzang_AA. All rights reserved.
 // ============================================================================
 // Dual-Mode Engine + Mock Exam Problem Bank + Real 8-Sheet .xlsx Problem Generator
 // ============================================================================
@@ -15,6 +16,7 @@ let filterUnmasteredOnly = false;
 let wrongNotesList = [
   {
     id: 'wn-1',
+    isSample: true,
     student_nickname: '짱아',
     teacher_id: 'Zzang_AA',
     exam_code: '대표기출따라하기',
@@ -30,6 +32,7 @@ let wrongNotesList = [
   },
   {
     id: 'wn-2',
+    isSample: true,
     student_nickname: '짱아',
     teacher_id: 'Zzang_AA',
     exam_code: '대표기출따라하기',
@@ -45,6 +48,7 @@ let wrongNotesList = [
   },
   {
     id: 'wn-3',
+    isSample: true,
     student_nickname: '짱아',
     teacher_id: 'Zzang_AA',
     exam_code: '기본모의고사 01회',
@@ -60,6 +64,7 @@ let wrongNotesList = [
   },
   {
     id: 'wn-4',
+    isSample: true,
     student_nickname: '짱아',
     teacher_id: 'Zzang_AA',
     exam_code: '대표기출따라하기',
@@ -76,173 +81,169 @@ let wrongNotesList = [
 ];
 
 // ============================================================================
-// 0. Supabase Direct REST Client Configuration (Project: ptargvvfuhcmobhhzxlu)
+// 0. 기록 저장소 연결 (설계: supabase_schema_v2.sql)
+//    표를 직접 읽지 않고, 저장소에 만들어 둔 함수만 부른다.
+//    새 저장소를 만들면 아래 주소와 공개 키 두 줄만 바꾼다.
 // ============================================================================
 const SUPABASE_URL = 'https://ptargvvfuhcmobhhzxlu.supabase.co';
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InB0YXJndnZmdWhjbW9iaGh6eGx1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTM0NjMyNDQsImV4cCI6MjEwOTAzOTI0NH0.gxSeFNiA8GKJzGrsfhOZz8lGGmQYsrdCfxQw19j2QWg';
 
-async function sbFetch(path, options = {}) {
-  const headers = {
-    apikey: SUPABASE_ANON_KEY,
-    Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
-    'Content-Type': 'application/json',
-    ...(options.headers || {})
-  };
-  const res = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
-    ...options,
-    headers
-  });
-  if (!res.ok) {
-    throw new Error(`Supabase HTTP ${res.status}`);
+let storeConnected = false; // 저장소에 연결되어 진짜 기록을 보여주는 중인지
+
+// 이 기기의 비밀 열쇠. 내 점수와 오답 노트를 찾는 데 쓰고, 화면에는 보여주지 않는다.
+function getStudentKey() {
+  let key = localStorage.getItem('comlicense-student-key');
+  if (!key) {
+    key = crypto.randomUUID();
+    localStorage.setItem('comlicense-student-key', key);
   }
+  return key;
+}
+
+// 저장소의 함수를 부른다. 실패하면 code 를 담은 오류를 던진다.
+async function callStore(name, args = {}) {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/comlicense_${name}`, {
+    method: 'POST',
+    headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(args),
+    signal: AbortSignal.timeout(8000)
+  });
   const text = await res.text();
+  if (!res.ok) {
+    let info = {};
+    try { info = JSON.parse(text); } catch (_) {}
+    throw Object.assign(new Error(info.message || `HTTP ${res.status}`), { code: info.code });
+  }
   return text ? JSON.parse(text) : null;
 }
 
-async function syncFromSupabase() {
+// 저장소가 까닭을 알려 준 거절인지(연결은 됨) 가려서 쉬운 말로 바꾼다.
+function storeErrorText(err) {
+  if (['22023', '54000', '28000'].includes(err.code)) return err.message;
+  if (['23514', '23502'].includes(err.code)) return '닉네임은 한글·영문·숫자로 20자까지 쓸 수 있어요.';
+  return '';
+}
+
+// 기록이 실제로 저장되는지 화면에 알린다
+function setSaveState(ok) {
+  storeConnected = ok;
+  document.getElementById('saveNotice').hidden = ok;
+  document.querySelectorAll('.sample-tag').forEach((e) => { e.hidden = ok; });
   const badge = document.getElementById('supabaseStatusBadge');
+  badge.textContent = ok ? `🟢 기록 저장됨 (내 기록 ${localState.submissions.length}건)` : '🔴 기록 저장 안 됨';
+  badge.style.cssText = ok
+    ? 'background:#D1FAE5;color:#065F46;border:1px solid #34D399;'
+    : 'background:#FEE2E2;color:#991B1B;border:1px solid #F87171;';
+}
+
+const localTime = (iso) => new Date(iso).toLocaleString('sv-SE');
+const toRecord = (s, teacherId) => ({
+  studentName: s.student_nickname, teacherId, roundName: s.exam_code,
+  basic: s.score_basic, calc: s.score_calc, analysis: s.score_analysis, etc: s.score_etc, total: s.total_score,
+  weakPoint: s.weak_point || '양호', submittedAt: localTime(s.submitted_at), radarStats: s.radar_stats || {}
+});
+
+// 점수 구간별 건수를 원그래프 자료로 바꾼다. 건수가 없는 구간은 넣지 않는다.
+const PIE_COLORS = ['#1E3A8A', '#D97706', '#2563EB', '#059669', '#60A5FA', '#1E40AF', '#38BDF8', '#B45309', '#93C5FD', '#0F766E', '#475569'];
+function toDistribution(rows, part, step, max) {
+  const mine = rows.filter((r) => r.part === part);
+  const sum = mine.reduce((a, r) => a + r.submission_count, 0);
+  return mine.map((r) => ({
+    from: r.score_from, step,
+    label: r.score_from >= max ? `${max}점` : `${r.score_from}~${r.score_from + step}점미만`,
+    value: Math.round(r.submission_count / sum * 1000) / 10,
+    color: PIE_COLORS[(r.score_from / step) % PIE_COLORS.length]
+  }));
+}
+
+// 고른 회차의 점수 분포를 읽어 원그래프를 다시 그린다
+async function loadDistribution() {
+  const code = document.getElementById('roundSelect').value;
+  const rows = await callStore('score_distribution', { p_exam_code: code });
+  if (document.getElementById('roundSelect').value !== code) return; // 그 사이 다른 회차를 골랐다
+  localState.distributions = {
+    total: toDistribution(rows, 'total', 10, 100), p1: toDistribution(rows, 'p1', 5, 20), p2: toDistribution(rows, 'p2', 5, 40),
+    p3: toDistribution(rows, 'p3', 5, 20), p4: toDistribution(rows, 'p4', 5, 20)
+  };
+  // 지금 보는 결과가 이 회차의 내 채점일 때만 '내점수'를 표시한다
+  const own = latestGradeData && !latestGradeData.isSample && latestGradeData.roundName === code;
+  renderAllPieCharts(localState.distributions, own ? latestGradeData.gradeResult : null);
+}
+
+// 저장소의 기록을 읽어 예시 자료를 진짜 기록으로 바꾼다
+async function syncFromSupabase() {
   try {
-    // 1. Fetch exams, submissions, student rankings, teacher rankings, wrong notes in parallel
-    const [exams, submissions, stuRank, tchrRank, dbWrongNotes] = await Promise.all([
-      sbFetch('comlicense_exams?select=*&order=created_at.asc'),
-      sbFetch('comlicense_submissions?select=*&order=submitted_at.desc&limit=50'),
-      sbFetch('comlicense_student_rankings_view?select=*&limit=10'),
-      sbFetch('comlicense_teacher_rankings_view?select=*&limit=5'),
-      sbFetch('comlicense_wrong_notes?select=*&order=created_at.desc&limit=30')
+    const p_key = getStudentKey();
+    const [mine, notes, students, teachers, rounds] = await Promise.all([
+      callStore('my_submissions', { p_key }), callStore('my_notes', { p_key }),
+      callStore('student_ranking'), callStore('teacher_ranking'), callStore('round_stats')
     ]);
+    localState.submissions = mine.map((s) => toRecord(s, s.teacher_id));
+    wrongNotesList = notes.map((n) => ({ ...n.body, id: n.id, exam_code: n.exam_code, problem_no: n.problem_no, student_memo: n.student_memo, is_mastered: n.is_mastered }));
+    localState.studentRankings = students.map((r) => ({ name: r.masked_name, score: r.cumulative_score }));
+    localState.teacherRankings = teachers.map((t) => ({ id: t.masked_id, score: t.activity_score }));
+    const count = rounds.reduce((sum, r) => sum + r.participant_count, 0);
+    localState.participantCount = count;
+    localState.averageScore = count ? Math.round(rounds.reduce((sum, r) => sum + r.average_score * r.participant_count, 0) / count * 10) / 10 : 0;
 
-    if (Array.isArray(dbWrongNotes) && dbWrongNotes.length > 0) {
-      wrongNotesList = dbWrongNotes;
-      renderWrongNotes();
-    }
-
-    if (Array.isArray(exams) && exams.length > 0) {
-      const roundSelect = document.getElementById('roundSelect');
-      exams.forEach(ex => {
-        if (!MOCK_EXAM_BANK[ex.exam_code]) {
-          MOCK_EXAM_BANK[ex.exam_code] = {
-            id: ex.exam_code,
-            title: ex.title,
-            themeName: ex.theme_name,
-            basic: ex.basic_questions || [],
-            calc: ex.calc_questions || [],
-            analysis: ex.analysis_questions || [],
-            etc: ex.etc_questions || [],
-            sampleRows: ex.sample_rows || []
-          };
-          const opt = document.createElement('option');
-          opt.value = ex.exam_code;
-          opt.textContent = ex.title;
-          roundSelect.appendChild(opt);
-        }
-      });
-    }
-
-    if (Array.isArray(submissions) && submissions.length > 0) {
-      localState.submissions = submissions.map(s => ({
-        studentName: s.student_nickname,
-        teacherId: s.teacher_id,
-        roundName: s.exam_code,
-        basic: s.score_basic,
-        calc: s.score_calc,
-        analysis: s.score_analysis,
-        etc: s.score_etc,
-        total: s.total_score,
-        weakPoint: s.weak_point || '양호',
-        submittedAt: (s.submitted_at || '').replace('T', ' ').slice(0, 19),
-        radarStats: s.radar_stats || {}
-      }));
-      localState.participantCount = 2100 + submissions.length;
-    }
-
-    if (Array.isArray(stuRank) && stuRank.length > 0) {
-      localState.studentRankings = stuRank.map(r => ({
-        name: r.masked_name,
-        rawName: r.raw_name,
-        score: 1700 + Number(r.cumulative_score || 0)
-      }));
-      renderRankingBars('studentRankingChart', localState.studentRankings, 'name', 2200);
-    }
-
-    if (Array.isArray(tchrRank) && tchrRank.length > 0) {
-      localState.teacherRankings = tchrRank.map(t => ({
-        id: t.masked_id,
-        rawId: t.raw_id,
-        score: 450 + Number(t.activity_score || 0)
-      }));
-      renderRankingBars('teacherRankingChart', localState.teacherRankings, 'id', 850);
-    }
-
-    if (badge) {
-      badge.textContent = `🟢 Supabase DB 실시간 연동됨 (${submissions ? submissions.length : 0}건 저장됨)`;
-    }
+    await loadDistribution();
+    renderWrongNotes();
+    renderRankingBars('studentRankingChart', localState.studentRankings, 'name');
+    renderRankingBars('teacherRankingChart', localState.teacherRankings, 'id');
+    document.getElementById('statParticipants').textContent = localState.participantCount;
+    document.getElementById('statAverage').textContent = localState.averageScore;
+    setSaveState(true);
     return true;
   } catch (err) {
-    if (badge) {
-      badge.textContent = '🟡 로컬 독립 모드 (오프라인 캐시 작동중)';
-    }
+    setSaveState(false);
     return false;
   }
 }
 
-async function saveExamToSupabase(newExam) {
+// 채점 결과를 저장하고, 저장됐는지 알려 주는 글을 돌려준다
+async function saveSubmissionToSupabase(payload) {
+  const score = payload.gradeResult.sectionScores;
+  const plain = (t, max) => String(t || '').replace(/[<>]/g, ' ').slice(0, max);
   try {
-    await sbFetch('comlicense_exams', {
-      method: 'POST',
-      headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
-      body: JSON.stringify({
-        exam_code: newExam.id,
-        publisher: 'youngjin',
-        exam_year: 2026,
-        subject: 'excel',
-        level: 2,
-        title: newExam.title,
-        theme_name: newExam.themeName,
-        is_ai_generated: true,
-        basic_questions: newExam.basic,
-        calc_questions: newExam.calc,
-        analysis_questions: newExam.analysis,
-        etc_questions: newExam.etc,
-        sample_rows: newExam.sampleRows
-      })
+    await callStore('submit', {
+      p_key: getStudentKey(), p_nickname: payload.studentName, p_teacher_id: payload.teacherId.trim(), p_exam_code: plain(payload.roundName, 80),
+      p_basic: score.basic, p_calc: score.calc, p_analysis: score.analysis, p_etc: score.etc,
+      p_weak_point: plain(payload.weakPoint, 200), p_radar: payload.gradeResult.radarStats || {}
     });
-  } catch (_) {}
+  } catch (err) {
+    const reason = storeErrorText(err);
+    if (!reason) setSaveState(false);
+    return `기록은 저장되지 않았어요. ${reason}`.trim();
+  }
+  await syncFromSupabase();
+  return '기록도 저장했어요.';
 }
 
-async function saveSubmissionToSupabase(payload) {
+// 오답 노트 한 장을 저장한다(같은 문제면 고친다). 예시로 만든 노트는 저장하지 않는다.
+async function saveWrongNote(note) {
+  if (!storeConnected || note.isSample) return;
+  const short = (t) => String(t ?? '').slice(0, 400);
   try {
-    // Ensure exam_code exists in comlicense_exams first
-    const spec = MOCK_EXAM_BANK[payload.roundName];
-    if (spec && payload.roundName.startsWith('[AI생성')) {
-      await saveExamToSupabase(spec);
-    }
-    await sbFetch('comlicense_submissions', {
-      method: 'POST',
-      headers: { Prefer: 'return=minimal' },
-      body: JSON.stringify({
-        exam_code: payload.roundName,
-        student_nickname: payload.studentName,
-        teacher_id: payload.teacherId,
-        file_name: payload.fileName,
-        score_basic: payload.gradeResult.sectionScores.basic,
-        score_calc: payload.gradeResult.sectionScores.calc,
-        score_analysis: payload.gradeResult.sectionScores.analysis,
-        score_etc: payload.gradeResult.sectionScores.etc,
-        total_score: payload.gradeResult.totalScore,
-        weak_point: payload.weakPoint,
-        preflight_checks: payload.preflight?.checks || [],
-        deductions: payload.gradeResult.deductions || [],
-        diff_items: payload.gradeResult.diffItems || [],
-        radar_stats: payload.gradeResult.radarStats || {}
-      })
+    note.id = await callStore('save_note', {
+      p_key: getStudentKey(), p_exam_code: note.exam_code.slice(0, 80), p_problem_no: note.problem_no.slice(0, 80),
+      p_body: {
+        task_name: short(note.task_name), deduction: note.deduction, user_input: short(note.user_input),
+        correct_formula: short(note.correct_formula), error_reason: short(note.error_reason), coach_tip: short(note.coach_tip)
+      },
+      p_memo: (note.student_memo || '').slice(0, 500), p_mastered: note.is_mastered
     });
-    await syncFromSupabase();
-  } catch (_) {}
+    renderWrongNotes();
+  } catch (err) {
+    const reason = storeErrorText(err);
+    if (reason) alert(`오답 노트를 저장하지 못했어요. ${reason}`);
+    else setSaveState(false);
+  }
 }
 
 // ============================================================================
 // 1. Built-in 5 Mock Exam Problem Bank (2026 MS Office 2021 Syllabus)
 // ============================================================================
+const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const MOCK_EXAM_BANK = {
   '대표기출따라하기': {
     id: '대표기출따라하기',
@@ -940,7 +941,6 @@ function generateCustomMockExam() {
   };
 
   MOCK_EXAM_BANK[examId] = newExam;
-  saveExamToSupabase(newExam);
 
   // Add to left card dropdown and select it
   const roundSelect = document.getElementById('roundSelect');
@@ -987,6 +987,26 @@ function renderExamPaper(examSpec) {
     renderDomainBox('4️⃣ 문제4: 기타작업 (시트 7 매크로 · 시트 8 차트)', '배점 20점 (10+10)', examSpec.etc)
   ].join('');
 }
+
+// 문제지에 보이는 문장은 문제 파일·채점 기준과 똑같이 exams.js에서 가져온다
+Object.entries(EXAMS).forEach(([id, ex]) => {
+  const num = (a, f) => a.map((q, i) => `${'①②③④⑤'[i]} ${f(q)}`).join('\n');
+  const item = (no, inst, ans) => ({ no, inst: esc(inst), ans: esc(ans) });
+  const how = { goal: (q) => `[데이터]-[가상 분석]-[목표값 찾기] → ${q.cell} = ${q.by.toLocaleString()}`, consol: () => '[데이터]-[통합] → 참조 범위 3개를 추가하고 첫 행·왼쪽 열 선택', subtotal: () => '먼저 정렬한 뒤 [데이터]-[부분합]을 두 번 실행. 두 번째에는 "새로운 값으로 대치"를 해제', pivot: () => '[삽입]-[피벗 테이블] → 필드를 배치하고 피벗 테이블 옵션·그룹 설정 확인', scen: () => '[데이터]-[가상 분석]-[시나리오 관리자] → 시나리오 2개를 추가하고 [요약] 실행' };
+  Object.assign(MOCK_EXAM_BANK[id], {
+    basic: [
+      item('기본작업-1 (5점 / 부분점수 없음)', '다음 표를 [A3] 셀부터 띄어쓰기와 영문 대소문자까지 그대로 입력하시오.\n' + ex.typing.map((row) => row.join('  |  ')).join('\n'), '위 표와 똑같이 입력'),
+      item('기본작업-2 (10점 / 5문항 각 2점)', num(ex.basic2, (q) => q.q), num(ex.basic2, (q) => (q.f ? `표시 형식: ${q.f}` : '문제에 적힌 값 그대로 지정'))),
+      item('기본작업-3 (5점 / 부분점수 없음)', ex.basic3.q, ex.basic3.t === 'cf' ? '=' + ex.basic3.f[0] : ex.basic3.t === 'adv' ? '조건을 서로 다른 행에 적어 "또는" 조건으로 만든 뒤 [데이터]-[고급] 실행' : '[데이터]-[필터] → 강좌분류는 "어학", 수강료는 [숫자 필터]-[상위 10]에서 상위 30 %')
+    ],
+    calc: ex.calc.map((q, i) => item(`계산작업 (${i + 1}) (8점)`, q.q, (q.pre ? Object.entries(q.pre).map(([c, v]) => `[${c}] ${v}`).join(', ') + ' 입력 후 ' : '') + `[${q.r.split(':')[0]}] ${q.a}`)),
+    analysis: ex.analysis.map((q, i) => item(`분석작업-${i + 1} ${q.name} (10점)`, q.q, how[q.t](q))),
+    etc: [
+      item('매크로작업 (10점 / 2문항 각 5점)', num(ex.macro, (q) => q.q), num(ex.macro, (q) => (q.a ? `[${q.r.split(':')[0]}] ${q.a}` : '매크로를 기록하면서 서식 지정') + ` → "${q.name}" 연결`)),
+      item('차트작업 (10점 / 5문항 각 2점)', num(ex.chart, (q) => q.q), '차트를 선택해 문제에 적힌 대로 지정')
+    ]
+  });
+});
 
 // ============================================================================
 // Pure JS Real 8-Sheet OpenXML (.xlsx) Generator for Any Selected/Generated Exam!
@@ -1180,6 +1200,13 @@ function buildReal8SheetXlsxBlob(examSpec, includeAnswers = false) {
 
 function downloadExamWorkbook(includeAnswers = false) {
   const spec = currentExamSpec || MOCK_EXAM_BANK['대표기출따라하기'];
+  if (EXAMS[spec.id]) {
+    const link = document.createElement('a');
+    link.href = './exams/' + (includeAnswers ? EXAMS[spec.id].file.replace('.xlsx', '-answer.xlsx') : EXAMS[spec.id].file);
+    link.download = `컴활2급실기_${spec.id.replace(/\s+/g, '_')}_${includeAnswers ? '모범정답' : '문제'}.xlsx`;
+    link.click();
+    return;
+  }
   const blob = buildReal8SheetXlsxBlob(spec, includeAnswers);
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -1662,58 +1689,50 @@ function buildPresetGradeResult(mode) {
   };
 }
 
-async function inspectXlsmBufferClient(arrayBuffer, fileName) {
-  const bytes = new Uint8Array(arrayBuffer);
-  const view = new DataView(arrayBuffer);
-  if (bytes.length < 22 || view.getUint32(0, true) !== 0x04034b50) {
-    return {
-      ok: false,
-      fileName,
-      checks: [{ label: '엑셀 패키지 무결성 검사', status: 'fail', detail: '유효한 엑셀(.xlsm/.xlsx) ZIP 구조가 아닙니다.' }]
-    };
-  }
+// 올린 파일을 이 기기 안에서 실제로 채점한다. 파일 이름은 점수에 영향을 주지 않는다.
+function setResultSource(kind, text) {
+  const el = document.getElementById('resultSource');
+  el.className = 'result-source ' + kind;
+  el.textContent = text;
+}
+function setUploadMessage(text, bad) {
+  const el = document.getElementById('uploadMessage');
+  el.textContent = text;
+  el.classList.toggle('bad', !!bad);
+}
 
-  let eocd = -1;
-  for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65557); i--) {
-    if (view.getUint32(i, true) === 0x06054b50) {
-      eocd = i;
-      break;
-    }
-  }
-  const totalEntries = eocd !== -1 ? view.getUint16(eocd + 10, true) : 0;
-  const cdOffset = eocd !== -1 ? view.getUint32(eocd + 16, true) : 0;
+// 내려받은 회차와 고른 회차가 다르면 파일에 맞춰 회차를 바꿔 준다
+async function matchRoundToFile(buffer) {
+  try {
+    const book = await GRADER.readBook(buffer);
+    if (GRADER.SHEETS.some((n) => !book.sheets[n])) return;
+    const sig = await GRADER.signature(book), id = Object.keys(ANSWERS).find((k) => ANSWERS[k].sig === sig), sel = document.getElementById('roundSelect');
+    if (id && sel.value !== id) { sel.value = id; sel.dispatchEvent(new Event('change')); setUploadMessage(`문제 파일에 맞춰 회차를 "${id}"로 바꿨어요. 채점시작을 누르세요.`); }
+  } catch (_) { /* 채점할 때 이유를 알려 준다 */ }
+}
 
-  const entryNames = [];
-  let ptr = cdOffset;
-  const decoder = new TextDecoder('utf-8');
-  for (let i = 0; i < totalEntries; i++) {
-    if (ptr + 46 > bytes.length || view.getUint32(ptr, true) !== 0x02014b50) break;
-    const fnLen = view.getUint16(ptr + 28, true);
-    const exLen = view.getUint16(ptr + 30, true);
-    const cmLen = view.getUint16(ptr + 32, true);
-    const name = decoder.decode(bytes.subarray(ptr + 46, ptr + 46 + fnLen));
-    entryNames.push(name);
-    ptr += 46 + fnLen + exLen + cmLen;
-  }
-
-  const sheetFiles = entryNames.filter(n => n.startsWith('xl/worksheets/sheet') && n.endsWith('.xml'));
-  let matchedPreset = 'pass82';
-  if (fileName.includes('작성 전') || fileName.includes('0점') || fileName.includes('수험생문제용')) matchedPreset = 'raw0';
-  else if (fileName.includes('51점') || fileName.includes('불합격')) matchedPreset = 'fail51';
-  else if (fileName.includes('100점') || fileName.includes('모범정답')) matchedPreset = 'perfect100';
-
-  return {
-    ok: sheetFiles.length >= 8,
-    matchedPreset,
-    checks: [
-      {
-        label: '필수 8개 시트 구조 검사',
-        status: sheetFiles.length >= 8 ? 'pass' : 'fail',
-        detail: `워크시트 ${sheetFiles.length}개(기본1~3, 계산, 분석1~2, 매크로, 차트) 정상 확인됨`
-      },
-      ...PRESET_SCENARIOS[matchedPreset].preflight.checks.slice(1)
-    ]
-  };
+async function gradeUploadedFile() {
+  if (!currentFileBuffer) { setUploadMessage('먼저 채점할 엑셀 파일을 골라 주세요.', true); return; }
+  const btn = document.getElementById('btnStartGrade'), roundName = document.getElementById('roundSelect').value;
+  btn.disabled = true; setUploadMessage('채점하고 있어요…');
+  try {
+    const { preflight, gradeResult: gr } = await GRADER.gradeFile(currentFileBuffer, roundName, currentFileName);
+    gr.deductions.forEach((d) => { d.detail = esc(d.detail); });
+    gr.diffItems.forEach((d) => d.cells.forEach((c) => { c.userVal = esc(c.userVal); c.ansVal = esc(c.ansVal); }));
+    const studentName = document.getElementById('studentNameInput').value || '짱아', teacherId = document.getElementById('teacherIdInput').value || 'Zzang_AA';
+    const weakPoint = gr.deductions.length ? `${gr.deductions[0].problemNo} (${gr.deductions[0].taskName})` : '전 영역 완벽(만점)';
+    localState.submissions.unshift({ studentName, teacherId, roundName, ...gr.sectionScores, total: gr.totalScore, weakPoint, submittedAt: new Date().toLocaleString('sv-SE'), radarStats: gr.radarStats });
+    const saving = saveSubmissionToSupabase({ studentName, teacherId, roundName, weakPoint, gradeResult: gr });
+    applyGradeResponse({ fileName: currentFileName, studentName, teacherId, roundName, preflight, gradeResult: gr, participantCount: localState.participantCount, averageScore: localState.averageScore, studentRankings: localState.studentRankings, teacherRankings: localState.teacherRankings });
+    setResultSource('mine', `내 파일을 채점한 결과예요: ${currentFileName}`);
+    setUploadMessage(`채점했어요. ${gr.totalScore}점이에요.`);
+    setUploadMessage(`채점했어요. ${gr.totalScore}점이에요. ${await saving}`);
+  } catch (err) {
+    await runQuickDemo('raw0');
+    renderPreflightBox({ checks: [{ label: '채점하지 못함', status: 'fail', detail: esc(err.message || '파일을 읽지 못했어요.') }] });
+    setResultSource('bad', '채점하지 못했어요. 아래 점수는 예시예요.');
+    setUploadMessage(err.message || '파일을 읽지 못했어요.', true);
+  } finally { btn.disabled = false; }
 }
 
 document.addEventListener('DOMContentLoaded', async () => {
@@ -1725,14 +1744,14 @@ document.addEventListener('DOMContentLoaded', async () => {
   initSampleGuideAndWrongNote();
   initUpgradeStepRibbon();
 
-  renderRankingBars('studentRankingChart', localState.studentRankings, 'name', 2200);
-  renderRankingBars('teacherRankingChart', localState.teacherRankings, 'id', 850);
+  renderRankingBars('studentRankingChart', localState.studentRankings, 'name');
+  renderRankingBars('teacherRankingChart', localState.teacherRankings, 'id');
   renderAllPieCharts(localState.distributions, null);
 
   renderWrongNotes();
   await syncFromSupabase();
   renderExamPaper(MOCK_EXAM_BANK['대표기출따라하기']);
-  await runQuickDemo('fail51', null, false);
+  await runQuickDemo('fail51');
 });
 
 function initSampleGuideAndWrongNote() {
@@ -1754,14 +1773,14 @@ function initSampleGuideAndWrongNote() {
   const btnPass81 = document.getElementById('btnLoadSamplePass81');
   if (btnPass81) {
     btnPass81.addEventListener('click', async () => {
-      await runQuickDemo('pass82', null, false);
+      await runQuickDemo('pass82');
       document.getElementById('sectionScoreCard').scrollIntoView({ behavior: 'smooth', block: 'center' });
     });
   }
   const btnFail53 = document.getElementById('btnLoadSampleFail53');
   if (btnFail53) {
     btnFail53.addEventListener('click', async () => {
-      await runQuickDemo('fail51', null, false);
+      await runQuickDemo('fail51');
       document.getElementById('sectionScoreCard').scrollIntoView({ behavior: 'smooth', block: 'center' });
     });
   }
@@ -1881,32 +1900,16 @@ function addSingleDeductionToWrongNote(idx) {
     error_reason: d.detail,
     coach_tip: d.coachTip,
     student_memo: '반드시 다시 풀어보고 완벽히 암기하기!',
-    is_mastered: false
+    is_mastered: false,
+    isSample: !!latestGradeData.isSample
   };
 
-  const exists = wrongNotesList.some(w => w.exam_code === newEntry.exam_code && w.problem_no === newEntry.problem_no);
-  if (!exists) {
+  // 같은 문제의 노트가 있으면 그대로 두고, 예시 노트였다면 진짜 노트로 바꾼다
+  const same = wrongNotesList.findIndex(w => w.exam_code === newEntry.exam_code && w.problem_no === newEntry.problem_no);
+  if (same >= 0 && wrongNotesList[same].isSample && !newEntry.isSample) wrongNotesList.splice(same, 1);
+  if (!wrongNotesList.some(w => w.exam_code === newEntry.exam_code && w.problem_no === newEntry.problem_no)) {
     wrongNotesList.unshift(newEntry);
-    try {
-      sbFetch('comlicense_wrong_notes', {
-        method: 'POST',
-        headers: { Prefer: 'return=minimal' },
-        body: JSON.stringify({
-          student_nickname: newEntry.student_nickname,
-          teacher_id: newEntry.teacher_id,
-          exam_code: newEntry.exam_code,
-          problem_no: newEntry.problem_no,
-          task_name: newEntry.task_name,
-          deduction: newEntry.deduction,
-          user_input: newEntry.user_input,
-          correct_formula: newEntry.correct_formula,
-          error_reason: newEntry.error_reason,
-          coach_tip: newEntry.coach_tip,
-          student_memo: newEntry.student_memo,
-          is_mastered: false
-        })
-      });
-    } catch (_) {}
+    saveWrongNote(newEntry);
   }
   renderWrongNotes();
 }
@@ -1937,6 +1940,11 @@ function renderWrongNotes() {
   if (badge) {
     const unmasteredCount = wrongNotesList.filter(w => !w.is_mastered).length;
     badge.textContent = `총 ${wrongNotesList.length}문항 (미암기 ${unmasteredCount}문항)`;
+  }
+
+  if (wrongNotesList.length === 0) {
+    container.innerHTML = '<div style="text-align:center;padding:28px;background:#F8FAFC;border:1px dashed #93C5FD;border-radius:10px;color:#1E40AF;">아직 오답 노트가 없어요. 내 파일을 채점한 뒤 틀린 문제를 담아 보세요.</div>';
+    return;
   }
 
   if (visibleNotes.length === 0) {
@@ -1995,6 +2003,7 @@ function renderWrongNotes() {
       if (target) {
         target.is_mastered = e.target.checked;
         renderWrongNotes();
+        saveWrongNote(target);
       }
     });
   });
@@ -2005,6 +2014,7 @@ function renderWrongNotes() {
       const target = wrongNotesList.find(x => String(x.id) === String(id));
       if (target) {
         target.student_memo = e.target.value;
+        saveWrongNote(target);
       }
     });
   });
@@ -2016,6 +2026,7 @@ function initProblemGenerator() {
     const val = roundSelect.value;
     const spec = MOCK_EXAM_BANK[val] || MOCK_EXAM_BANK['대표기출따라하기'];
     renderExamPaper(spec);
+    if (storeConnected) loadDistribution().catch(() => setSaveState(false));
   });
 
   document.getElementById('btnViewExamPaper').addEventListener('click', () => {
@@ -2157,8 +2168,8 @@ function initUploadAndPresets() {
     fileLabel.textContent = `${file.name} (${(file.size / 1024).toFixed(1)} KB)`;
     currentFileBuffer = await file.arrayBuffer();
 
-    const clientPf = await inspectXlsmBufferClient(currentFileBuffer, file.name);
-    renderPreflightBox(clientPf);
+    setUploadMessage('파일을 골랐어요. 채점시작을 누르세요.');
+    await matchRoundToFile(currentFileBuffer);
   }
 
   document.querySelectorAll('.preset-btn').forEach(btn => {
@@ -2168,70 +2179,26 @@ function initUploadAndPresets() {
     });
   });
 
-  document.getElementById('btnStartGrade').addEventListener('click', async () => {
-    if (currentFileBuffer) {
-      const clientPf = await inspectXlsmBufferClient(currentFileBuffer, currentFileName || 'upload.xlsm');
-      await runQuickDemo(clientPf.matchedPreset || 'pass82', currentFileName);
-    } else {
-      await runQuickDemo('pass82');
-    }
-  });
+  document.getElementById('btnStartGrade').addEventListener('click', gradeUploadedFile);
 }
 
-async function runQuickDemo(preset, customFileName = null, persistToDb = true) {
-  const studentName = document.getElementById('studentNameInput').value || '짱아';
-  const teacherId = document.getElementById('teacherIdInput').value || 'Zzang_AA';
-  const roundName = document.getElementById('roundSelect').value;
-
+// 예시 보기: 기록으로 남기지 않고, 화면에도 예시라고 표시한다
+async function runQuickDemo(preset) {
   const scenario = PRESET_SCENARIOS[preset] || PRESET_SCENARIOS.pass82;
-  const fName = customFileName || scenario.fileName;
-  document.getElementById('selectedFileLabel').textContent = fName;
-
-  localState.participantCount += 1;
-  const gr = scenario.gradeResult;
-  const nowStr = new Date().toISOString().replace('T', ' ').slice(0, 19);
-  const topWeak = gr.deductions.length > 0
-    ? `${gr.deductions[0].problemNo} (${gr.deductions[0].taskName})`
-    : '전 영역 완벽(만점)';
-
-  localState.submissions.unshift({
-    studentName,
-    teacherId,
-    roundName,
-    basic: gr.sectionScores.basic,
-    calc: gr.sectionScores.calc,
-    analysis: gr.sectionScores.analysis,
-    etc: gr.sectionScores.etc,
-    total: gr.totalScore,
-    weakPoint: topWeak,
-    submittedAt: nowStr,
-    radarStats: gr.radarStats
-  });
-
-  if (persistToDb) {
-    saveSubmissionToSupabase({
-      fileName: fName,
-      studentName,
-      teacherId,
-      roundName,
-      weakPoint: topWeak,
-      preflight: scenario.preflight,
-      gradeResult: gr
-    });
-  }
-
   applyGradeResponse({
-    fileName: fName,
-    studentName,
-    teacherId,
-    roundName,
+    isSample: true,
+    fileName: scenario.fileName,
+    studentName: document.getElementById('studentNameInput').value || '짱아',
+    teacherId: document.getElementById('teacherIdInput').value || 'Zzang_AA',
+    roundName: '대표기출따라하기',
     preflight: scenario.preflight,
-    gradeResult: gr,
+    gradeResult: scenario.gradeResult,
     participantCount: localState.participantCount,
     averageScore: localState.averageScore,
     studentRankings: localState.studentRankings,
     teacherRankings: localState.teacherRankings
   });
+  setResultSource('sample', '예시 결과예요. 내 파일의 점수가 아니에요.');
 }
 
 function renderPreflightBox(preflight) {
@@ -2298,7 +2265,7 @@ function applyGradeResponse(data) {
         <td class="deduct-badge">${d.deduction}</td>
         <td>${d.detail}</td>
         <td>
-          <button type="button" class="timestamp-btn row-video-btn" data-idx="${idx}">🎬 ${d.videoTimestamp}</button>
+          ${d.videoTimestamp ? `<button type="button" class="timestamp-btn row-video-btn" data-idx="${idx}">🎬 ${d.videoTimestamp}</button>` : ''}
           <button type="button" class="minimap-btn row-diff-btn" data-idx="${idx}">🔬 셀비교</button>
         </td>
       </tr>
@@ -2326,8 +2293,8 @@ function applyGradeResponse(data) {
     selectDeductionItem(0);
   }
 
-  renderRankingBars('studentRankingChart', data.studentRankings, 'name', 2200);
-  renderRankingBars('teacherRankingChart', data.teacherRankings, 'id', 850);
+  renderRankingBars('studentRankingChart', data.studentRankings, 'name');
+  renderRankingBars('teacherRankingChart', data.teacherRankings, 'id');
   renderAllPieCharts(localState.distributions, gr);
 
   document.getElementById('radarTargetLabel').textContent = `${data.studentName} 수험생`;
@@ -2392,6 +2359,7 @@ function selectDeductionItem(idx) {
   document.getElementById('aiCoachBubble').innerHTML = `💡 <strong>[${d.problemNo}] 인생 코치의 1:1 오답 처방전:</strong> ${d.coachTip}`;
 
   const jumpBtn = document.getElementById('btnDiffVideoJump');
+  jumpBtn.hidden = !d.videoTimestamp;
   jumpBtn.textContent = `🎬 ${d.problemNo} 해설 바로보기 (${d.videoTimestamp})`;
   jumpBtn.onclick = () => openVideoModalAt(d.videoTimestamp, d.videoTitle, d.coachTip);
 
@@ -2402,7 +2370,7 @@ function selectDeductionItem(idx) {
   if (diff && diff.cells) {
     diffBody.innerHTML = diff.cells.map(c => `
       <tr>
-        <td style="font-weight:700;">${diff.sheetName}!${c.ref}</td>
+        <td style="font-weight:700;">${c.ref === diff.sheetName ? c.ref : diff.sheetName + '!' + c.ref}</td>
         <td class="${c.match ? 'cell-correct' : 'cell-wrong'}">${c.userVal}</td>
         <td class="cell-correct">${c.ansVal}</td>
         <td style="font-weight:700;color:${c.match ? '#15803d' : '#dc2626'};">${c.match ? '⭕ 일치' : '❌ 불일치'}</td>
@@ -2411,8 +2379,13 @@ function selectDeductionItem(idx) {
   }
 }
 
-function renderRankingBars(containerId, items, labelKey, maxVal) {
+function renderRankingBars(containerId, items, labelKey) {
   const el = document.getElementById(containerId);
+  if (items.length === 0) {
+    el.innerHTML = '<p style="text-align:center;padding:20px;color:#475569;">아직 저장된 기록이 없어요.</p>';
+    return;
+  }
+  const maxVal = Math.max(1, ...items.map((item) => item.score)) * 1.08; // 1등 막대가 거의 꽉 차게
   // Theme B Royal Blue steps (#1E3A8A -> #2563EB -> #38BDF8 -> #60A5FA -> #93C5FD -> #CBD5E1)
   const colors = [
     'linear-gradient(90deg, #1E40AF 0%, #2563EB 60%, #38BDF8 100%)',
@@ -2430,7 +2403,7 @@ function renderRankingBars(containerId, items, labelKey, maxVal) {
     const pct = Math.min(100, Math.round((item.score / maxVal) * 100));
     return `
       <div class="bar-row">
-        <div style="text-align:right;color:#475569;font-family:var(--font-medium);">${item[labelKey]}</div>
+        <div style="text-align:right;color:#475569;font-family:var(--font-medium);">${esc(item[labelKey])}</div>
         <div class="bar-track">
           <div class="bar-fill" style="width:${pct}%;background:${colors[idx] || '#CBD5E1'};"></div>
         </div>
@@ -2451,17 +2424,13 @@ function getBucketIndexForScore(buckets, score, maxScore) {
 }
 
 function renderAllPieCharts(distributions, gradeResult) {
-  const totalScore = gradeResult ? gradeResult.totalScore : 0;
-  const sBasic = gradeResult ? gradeResult.sectionScores.basic : 0;
-  const sCalc = gradeResult ? gradeResult.sectionScores.calc : 0;
-  const sAnalysis = gradeResult ? gradeResult.sectionScores.analysis : 0;
-  const sEtc = gradeResult ? gradeResult.sectionScores.etc : 0;
-
-  drawPieWithLegend('pieTotal', 'legendTotal', distributions.total, getBucketIndexForScore(distributions.total, totalScore, 100));
-  drawPieWithLegend('pieP1', 'legendP1', distributions.p1, getBucketIndexForScore(distributions.p1, sBasic, 20));
-  drawPieWithLegend('pieP2', 'legendP2', distributions.p2, getBucketIndexForScore(distributions.p2, sCalc, 40));
-  drawPieWithLegend('pieP3', 'legendP3', distributions.p3, getBucketIndexForScore(distributions.p3, sAnalysis, 20));
-  drawPieWithLegend('pieP4', 'legendP4', distributions.p4, getBucketIndexForScore(distributions.p4, sEtc, 20));
+  const score = gradeResult ? { total: gradeResult.totalScore, p1: gradeResult.sectionScores.basic, p2: gradeResult.sectionScores.calc, p3: gradeResult.sectionScores.analysis, p4: gradeResult.sectionScores.etc } : null;
+  [['Total', 'total', 100], ['P1', 'p1', 20], ['P2', 'p2', 40], ['P3', 'p3', 20], ['P4', 'p4', 20]].forEach(([id, part, max]) => {
+    const items = distributions[part];
+    let mine = -1; // 채점하기 전에는 '내점수'를 표시하지 않는다
+    if (score) mine = items[0]?.step ? items.findIndex((i) => i.from === Math.floor(score[part] / i.step) * i.step) : getBucketIndexForScore(items, score[part], max);
+    drawPieWithLegend(`pie${id}`, `legend${id}`, items, mine);
+  });
 }
 
 function drawPieWithLegend(canvasId, legendId, items, highlightIdx) {
@@ -2472,6 +2441,10 @@ function drawPieWithLegend(canvasId, legendId, items, highlightIdx) {
   const w = canvas.width;
   const h = canvas.height;
   ctx.clearRect(0, 0, w, h);
+  if (items.length === 0) {
+    legend.innerHTML = '<li>이 회차에는 아직 기록이 없어요.</li>';
+    return;
+  }
 
   const cx = w * 0.48;
   const cy = h * 0.5;
@@ -2525,7 +2498,7 @@ function drawPieWithLegend(canvasId, legendId, items, highlightIdx) {
     return `
       <li class="${isMine ? 'my-bucket' : ''}">
         <span class="legend-dot" style="background:${item.color};"></span>
-        <span>${item.label}${isMine ? '[내점수]' : ''}</span>
+        <span>${item.label} ${item.value}%${isMine ? ' [내점수]' : ''}</span>
       </li>
     `;
   }).join('');
@@ -2652,8 +2625,13 @@ function openVideoModalAt(timestamp, title, guideText) {
 
 async function lookupStudentHistory() {
   const nickname = (document.getElementById('lookupStudentInput').value || '짱아').trim();
-  let records = localState.submissions.filter(s => s.studentName.toLowerCase() === nickname.toLowerCase());
-  if (records.length === 0) records = localState.submissions.slice(0, 3);
+  const records = localState.submissions.filter(s => s.studentName.toLowerCase() === nickname.toLowerCase());
+  const panel = document.getElementById('studentHistoryPanel');
+  panel.style.display = 'block';
+  if (records.length === 0) {
+    panel.innerHTML = `<p style="padding:14px;color:#1E40AF;">이 기기에서 <strong>${esc(nickname)}</strong> 이름으로 저장한 기록이 없어요. 채점할 때 적은 닉네임과 같은지, 같은 기기인지 확인해 주세요.</p>`;
+    return;
+  }
 
   const radarKeys = ['데이터입력·서식', '조건부서식·필터', '함수(계산작업)', '데이터분석(피벗·통합)', '매크로·VBA', '차트작업'];
   const avgRadar = {};
@@ -2664,11 +2642,9 @@ async function lookupStudentHistory() {
   document.getElementById('radarTargetLabel').textContent = `${nickname} 수험생 누적 평균`;
   drawRadarChart(avgRadar);
 
-  const panel = document.getElementById('studentHistoryPanel');
-  panel.style.display = 'block';
   panel.innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:6px;">
-      <h4 style="color:#0f172a;">📒 [${nickname}] 수험생의 회차별 채점 이력 및 오답 노트 (총 ${records.length}회 응시)</h4>
+      <h4 style="color:#0f172a;">📒 [${esc(nickname)}] 수험생의 회차별 채점 이력 및 오답 노트 (총 ${records.length}회 응시)</h4>
       <span style="font-size:12px;color:#2563eb;font-weight:700;">상단 6각형 레이더 차트에 누적 역량이 반영되었습니다</span>
     </div>
     <table class="excel-diff-grid">
@@ -2688,14 +2664,14 @@ async function lookupStudentHistory() {
       <tbody>
         ${records.map(r => `
           <tr>
-            <td style="font-weight:700;">${r.roundName}</td>
+            <td style="font-weight:700;">${esc(r.roundName)}</td>
             <td>${r.basic}</td>
             <td>${r.calc}</td>
             <td>${r.analysis}</td>
             <td>${r.etc}</td>
             <td style="font-weight:800;color:${r.total >= 70 ? '#15803d' : '#dc2626'};">${r.total}점</td>
             <td>${r.total >= 70 ? '🟢 합격권' : '🔴 보완필요'}</td>
-            <td>${r.weakPoint}</td>
+            <td>${esc(r.weakPoint)}</td>
             <td style="color:#64748b;">${r.submittedAt}</td>
           </tr>
         `).join('')}
@@ -2710,20 +2686,34 @@ async function lookupTeacherReport() {
     alert('선생님 ID를 4자 이상 입력해 주세요. (예: Zzang_AA)');
     return;
   }
-  let records = localState.submissions.filter(s => s.teacherId.toLowerCase() === teacherId.toLowerCase());
-  if (records.length === 0) records = localState.submissions;
+  const panel = document.getElementById('teacherReportPanel');
+  const showMessage = (text) => { panel.style.display = 'block'; panel.innerHTML = `<p style="padding:14px;color:#1E40AF;">${esc(text)}</p>`; };
+  let records;
+  if (storeConnected) {
+    // 저장소가 선생님 코드를 확인한 뒤에만 우리 반 점수를 돌려준다
+    const code = document.getElementById('lookupTeacherCode').value.trim();
+    if (!code) { showMessage('선생님 비밀 코드를 넣어 주세요. 우리 반 점수는 코드를 아는 선생님만 볼 수 있어요.'); return; }
+    try {
+      records = (await callStore('teacher_report', { p_teacher_id: teacherId, p_code: code })).map((s) => toRecord(s, teacherId));
+    } catch (err) {
+      showMessage(storeErrorText(err) || '지금은 성적표를 불러올 수 없어요. 잠시 후 다시 시도해 주세요.');
+      return;
+    }
+  } else {
+    records = localState.submissions.filter(s => s.teacherId.toLowerCase() === teacherId.toLowerCase());
+  }
+  if (records.length === 0) { showMessage(`${teacherId} 선생님 ID로 저장된 기록이 아직 없어요.`); return; }
 
   const passCount = records.filter(r => r.total >= 70).length;
   const passRate = Math.round((passCount / records.length) * 100);
   const avgTotal = (records.reduce((a, b) => a + b.total, 0) / records.length).toFixed(1);
 
-  const panel = document.getElementById('teacherReportPanel');
   panel.style.display = 'block';
   panel.innerHTML = `
     <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px;">
       <div>
-        <h4 style="color:#0f172a;font-size:14.5px;">🏫 선생님(${teacherId}) 클래스 성적 관리 대시보드</h4>
-        <p style="font-size:12px;color:#475569;">제출 인원: <strong>${records.length}명</strong> | 평균 점수: <strong>${avgTotal}점</strong> | 합격률(70점↑): <strong>${passRate}% (${passCount}명)</strong></p>
+        <h4 style="color:#0f172a;font-size:14.5px;">🏫 선생님(${esc(teacherId)}) 클래스 성적 관리 대시보드</h4>
+        <p style="font-size:12px;color:#475569;">제출: <strong>${records.length}건</strong> | 평균 점수: <strong>${avgTotal}점</strong> | 합격률(70점↑): <strong>${passRate}% (${passCount}건)</strong></p>
       </div>
       <button type="button" id="btnDownloadTeacherExcel" class="btn-grade" style="display:inline-flex;align-items:center;gap:6px;">
         📥 학급 성적표 엑셀(.csv) 다운로드
@@ -2748,15 +2738,15 @@ async function lookupTeacherReport() {
           const signal = r.total >= 80 ? '🟢 안정권' : (r.total >= 70 ? '🟡 턱걸이합격' : '🔴 집중케어');
           return `
             <tr>
-              <td style="font-weight:700;">${r.studentName}</td>
-              <td>${r.roundName}</td>
+              <td style="font-weight:700;">${esc(r.studentName)}</td>
+              <td>${esc(r.roundName)}</td>
               <td>${r.basic}</td>
               <td>${r.calc}</td>
               <td>${r.analysis}</td>
               <td>${r.etc}</td>
               <td style="font-weight:800;">${r.total}점</td>
               <td>${signal}</td>
-              <td>${r.weakPoint}</td>
+              <td>${esc(r.weakPoint)}</td>
             </tr>
           `;
         }).join('')}
@@ -2771,21 +2761,23 @@ async function lookupTeacherReport() {
 
 function downloadTeacherGradebookClient(teacherId, records) {
   const headers = ['순번', '학생 닉네임', '선생님 ID', '응시 회차', '기본작업(20)', '계산작업(40)', '분석작업(20)', '기타작업(20)', '총점(100)', '합격여부', '취약 파트 진단', '응시 일시'];
+  // 엑셀이 글자를 수식으로 실행하지 않게 하고, 큰따옴표를 안전하게 바꾼다
+  const cell = (t) => `"${String(t).replace(/^[=+\-@]/, "'$&").replace(/"/g, '""')}"`;
   const csvRows = [
     headers.join(','),
     ...records.map((r, i) => [
       i + 1,
-      `"${r.studentName}"`,
-      `"${r.teacherId}"`,
-      `"${r.roundName}"`,
+      cell(r.studentName),
+      cell(r.teacherId),
+      cell(r.roundName),
       r.basic,
       r.calc,
       r.analysis,
       r.etc,
       r.total,
       `"${r.total >= 70 ? '합격(PASS)' : '불합격(보완필요)'}"`,
-      `"${r.weakPoint}"`,
-      `"${r.submittedAt}"`
+      cell(r.weakPoint),
+      cell(r.submittedAt)
     ].join(','))
   ];
   const bom = '\uFEFF';
