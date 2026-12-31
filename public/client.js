@@ -104,7 +104,8 @@ function getStudentKey() {
 async function callStore(name, args = {}) {
   const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/comlicense_${name}`, {
     method: 'POST',
-    headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}`, 'Content-Type': 'application/json' },
+    // 새 공개 키(sb_publishable_…)는 apikey 자리에만 넣어야 한다. Authorization 에 넣으면 거절될 수 있다.
+    headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json' },
     body: JSON.stringify(args),
     signal: AbortSignal.timeout(8000)
   });
